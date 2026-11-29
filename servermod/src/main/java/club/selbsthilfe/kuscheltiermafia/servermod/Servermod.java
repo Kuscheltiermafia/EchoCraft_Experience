@@ -8,23 +8,25 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.particles.SimpleParticleType;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import club.selbsthilfe.kuscheltiermafia.DatabaseManager;
+import club.selbsthilfe.kuscheltiermafia.CosmeticRepository;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
 
 public class Servermod implements ModInitializer {
     private int ticks = 0;
     DatabaseManager databaseManager;
-    private final Map<UUID, CosmeticManager> cosmeticManagers = new HashMap<>();
+    private CosmeticRepository cosmeticRepository;
+    private CosmeticMenuHandlerV2 cosmeticMenuHandler;
+
+    private final HashMap<ServerPlayer, HashMap<String, Boolean>> cosmeticManagerV2 = new HashMap<>();
+    private final HashMap<ServerPlayer, Boolean> soulTrailsMovementOnly = new HashMap<>();
+    private final HashMap<ServerPlayer, Vec3> previousPositions = new HashMap<>();
 
     @Override
     public void onInitialize() {
@@ -38,25 +40,24 @@ public class Servermod implements ModInitializer {
             e.printStackTrace();
         }
 
+        cosmeticRepository = new CosmeticRepository(databaseManager);
+        cosmeticMenuHandler = new CosmeticMenuHandlerV2(cosmeticRepository, cosmeticManagerV2, soulTrailsMovementOnly);
+
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 join(handler.player));
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                cosmeticManagers.remove(handler.player.getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            cosmeticManagerV2.remove(handler.player);
+            soulTrailsMovementOnly.remove(handler.player);
+            previousPositions.remove(handler.player);
+        });
+
         CommandRegistrationCallback.EVENT.register(
                 (dispatcher, registryAccess, environment) -> {
                     dispatcher.register(
-                            Commands.literal("hello")
+                            Commands.literal("cosmetics")
                                     .executes(context -> {
-                                        context.getSource().sendSuccess(
-                                                () -> Component.literal("Hello!"),
-                                                false
-                                        );
-                                        CosmeticManager cosmeticManager = new CosmeticManager(context.getSource().getPlayer());
-                                        //cosmeticManager.cosmetics.add("flame");
-                                        cosmeticManager.cosmetics.add("soultrails");
-                                        cosmeticManagers.put(context.getSource().getPlayer().getUUID(), cosmeticManager);
-
-
+                                        ServerPlayer player = context.getSource().getPlayerOrException();
+                                        cosmeticMenuHandler.open(player);
                                         return Command.SINGLE_SUCCESS;
                                     })
                     );
@@ -64,50 +65,42 @@ public class Servermod implements ModInitializer {
         );
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            //ticks++;
-
-            // Every 5 ticks = 0.25 seconds
-            //if (ticks < 5) {
-            //    return;
-            //}
-
-            //ticks = 0;
-
-            for (CosmeticManager cosmeticManager : cosmeticManagers.values()) {
-                tickEquippedCosmetics(cosmeticManager);
+            for (var wardrobe : cosmeticManagerV2.entrySet()) {
+                ServerPlayer player = wardrobe.getKey();
+                Vec3 previousPosition = previousPositions.put(player, player.position());
+                boolean moving = previousPosition != null && previousPosition.distanceToSqr(player.position()) > 1.0E-4D;
+                tickEquippedCosmeticsV2(player, wardrobe.getValue(), moving);
             }
         });
 
     }
 
-
     private void join(ServerPlayer player){
-        CosmeticManager cosmeticManager = new CosmeticManager(player);
-
-        try (Connection connection = databaseManager.getConnection();
-             PreparedStatement statement = connection.prepareStatement(
-                     "SELECT cosmetic_key FROM wardrobe WHERE player_uuid = ? AND is_equipped")) {
-            statement.setObject(1, player.getUUID());
-            try (ResultSet resultSet = statement.executeQuery()) {
-                while (resultSet.next()) {
-                    cosmeticManager.cosmetics.add(resultSet.getString("cosmetic_key"));
-                }
-            }
-            cosmeticManagers.put(player.getUUID(), cosmeticManager);
+        try {
+            cosmeticManagerV2.put(player, cosmeticRepository.loadWardrobe(player.getUUID()));
         } catch (SQLException e) {
             System.err.println("Could not load equipped cosmetics for " + player.getName());
             e.printStackTrace();
         }
     }
 
-    private void tickEquippedCosmetics(CosmeticManager cosmeticManager) {
-        for (String cosmeticKey : cosmeticManager.cosmetics) {
-            if ("soultrails".equals(cosmeticKey)) {
-                spawnParticles(cosmeticManager.serverPlayer, ParticleTypes.SOUL, cosmeticManager.serverPlayer.getX(), cosmeticManager.serverPlayer.getY(), cosmeticManager.serverPlayer.getZ(), 2, 0.01f,0.005f,0.01f, 0.02f);
-
+    private void tickEquippedCosmeticsV2(ServerPlayer player, HashMap<String, Boolean> wardrobe, boolean moving) {
+        for (var cosmetic : wardrobe.entrySet()) {
+            if ("soultrails".equals(cosmetic.getKey()) && Boolean.TRUE.equals(cosmetic.getValue())) {
+                if (Boolean.TRUE.equals(soulTrailsMovementOnly.get(player)) && !moving) return;
+                if (player.isInvisible()) {
+                    return;
+                } else if (!player.gameMode().isSurvival() && !player.gameMode().isCreative()) {
+                    return;
+                } else {
+                    spawnParticles(player, ParticleTypes.SOUL, player.getX(), player.getY(), player.getZ(), 2, 0.01f, 0.005f, 0.01f, 0.02f);
+                }
             }
         }
     }
+
+
+
 
     private void spawnParticles(ServerPlayer player, SimpleParticleType particleTypes,double x, double y, double z, int count, float xDist, float yDist, float zDist, float speed) {
         ServerLevel world = (ServerLevel) player.level();

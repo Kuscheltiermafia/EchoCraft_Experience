@@ -1,0 +1,12 @@
+{
+  "servermod.cosmetic.menu.title": "Cosmetics",
+  "servermod.cosmetic.error.load": "Could not load cosmetics.",
+  "servermod.cosmetic.error.save": "Could not save cosmetic status.",
+  "servermod.cosmetic.status.active": " (Active)",
+  "servermod.cosmetic.status.inactive": " (Inactive)",
+  "servermod.cosmetic.soultrails.movement_only.on": "Right click: Only while moving (On)",
+  "servermod.cosmetic.soultrails.movement_only.off": "Right click: Only while moving (Off)",
+  "servermod.cosmetic.page.previous": "Previous page",
+  "servermod.cosmetic.page.number": "Page %s/%s",
+  "servermod.cosmetic.page.next": "Next page"
+}
