@@ -9,10 +9,10 @@ import org.bukkit.event.player.PlayerJoinEvent;
 
 import java.sql.SQLException;
 
-public class Join implements Listener {
+public class JoinEvent implements Listener {
     private Displayplugin plugin;
 
-    public Join(Displayplugin plugin){
+    public JoinEvent(Displayplugin plugin){
         this.plugin = plugin;
     }
 
@@ -22,7 +22,7 @@ public class Join implements Listener {
         CosmeticManager cosmeticManager = new CosmeticManager(player);
 
         try {
-            cosmeticManager.cosmetics.addAll(plugin.cosmeticRepository.loadEquippedKeys(player.getUniqueId()));
+            cosmeticManager.cosmetics.putAll(plugin.cosmeticRepository.loadWardrobe(player.getUniqueId()));
             plugin.cosmeticManagers.put(player.getUniqueId(), cosmeticManager);
         } catch (SQLException ee) {
             System.err.println("Could not load equipped cosmetics for " + player.getName());
